@@ -8,7 +8,8 @@ const {
     useMultiFileAuthState,
     delay,
     makeCacheableSignalKeyStore,
-    Browsers
+    Browsers,
+    fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 
 const app = express();
@@ -26,6 +27,28 @@ function makeId(length = 8) {
     return result;
 }
 
+async function sendSessionAndCleanup(sock, tempDir) {
+    await delay(4000);
+    const credsPath = path.join(tempDir, 'creds.json');
+    if (fs.existsSync(credsPath)) {
+        const credsData = fs.readFileSync(credsPath);
+        const base64Session = 'RFK-BOT~' + credsData.toString('base64');
+        const userPhone = sock.user?.id?.split(':')[0]?.split('@')[0];
+
+        if (userPhone) {
+            const userJid = `${userPhone}@s.whatsapp.net`;
+            await sock.sendMessage(userJid, {
+                text: `*RFK-BOT SESSION ID*\n\n\`\`\`${base64Session}\`\`\`\n\n_ഈ കോഡ് ആരുമായും പങ്കുവെക്കരുത്!_`
+            });
+        }
+    }
+    await delay(2500);
+    try {
+        await sock.end();
+    } catch (_) {}
+    fs.removeSync(tempDir);
+}
+
 app.get('/pair', async (req, res) => {
     const num = req.query.number;
     if (!num) return res.status(400).json({ error: 'Phone number is required' });
@@ -35,19 +58,22 @@ app.get('/pair', async (req, res) => {
     const tempDir = path.join(__dirname, 'temp', sessionId);
 
     try {
+        const { version } = await fetchLatestBaileysVersion();
         const { state, saveCreds } = await useMultiFileAuthState(tempDir);
+
         const sock = makeWASocket({
+            version,
             auth: {
                 creds: state.creds,
                 keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' })),
             },
             printQRInTerminal: false,
             logger: pino({ level: 'silent' }),
-            browser: Browsers.macOS('Chrome'),
+            browser: Browsers.ubuntu('Chrome'),
         });
 
         if (!sock.authState.creds.registered) {
-            await delay(1500);
+            await delay(2000);
             const code = await sock.requestPairingCode(cleanNumber);
             if (!res.headersSent) {
                 res.json({ code });
@@ -59,28 +85,17 @@ app.get('/pair', async (req, res) => {
         sock.ev.on('connection.update', async (update) => {
             const { connection, lastDisconnect } = update;
             if (connection === 'open') {
-                await delay(3000);
-                const credsPath = path.join(tempDir, 'creds.json');
-                if (fs.existsSync(credsPath)) {
-                    const credsData = fs.readFileSync(credsPath);
-                    const base64Session = 'RFK-BOT~' + credsData.toString('base64');
-
-                    const userJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                    await sock.sendMessage(userJid, {
-                        text: `*RFK-BOT SESSION ID*\n\n\`\`\`${base64Session}\`\`\`\n\n_ഈ കോഡ് ആരുമായും പങ്കുവെക്കരുത്!_`
-                    });
+                await saveCreds();
+                await sendSessionAndCleanup(sock, tempDir);
+            } else if (connection === 'close') {
+                const code = lastDisconnect?.error?.output?.statusCode;
+                if (code !== 401 && !fs.existsSync(path.join(tempDir, 'creds.json'))) {
+                    fs.removeSync(tempDir);
                 }
-                await delay(2000);
-                await sock.ws.close();
-                fs.removeSync(tempDir);
-            } else if (
-                connection === 'close' &&
-                lastDisconnect?.error?.output?.statusCode !== 401
-            ) {
-                fs.removeSync(tempDir);
             }
         });
     } catch (err) {
+        console.error('Pair Error:', err);
         fs.removeSync(tempDir);
         if (!res.headersSent) {
             res.status(500).json({ error: 'Failed to generate pairing code' });
@@ -93,12 +108,15 @@ app.get('/qr', async (req, res) => {
     const tempDir = path.join(__dirname, 'temp', sessionId);
 
     try {
+        const { version } = await fetchLatestBaileysVersion();
         const { state, saveCreds } = await useMultiFileAuthState(tempDir);
+
         const sock = makeWASocket({
+            version,
             auth: state,
             printQRInTerminal: false,
             logger: pino({ level: 'silent' }),
-            browser: Browsers.macOS('Safari'),
+            browser: Browsers.ubuntu('Chrome'),
         });
 
         sock.ev.on('creds.update', saveCreds);
@@ -112,23 +130,12 @@ app.get('/qr', async (req, res) => {
             }
 
             if (connection === 'open') {
-                await delay(3000);
-                const credsPath = path.join(tempDir, 'creds.json');
-                if (fs.existsSync(credsPath)) {
-                    const credsData = fs.readFileSync(credsPath);
-                    const base64Session = 'RFK-BOT~' + credsData.toString('base64');
-
-                    const userJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                    await sock.sendMessage(userJid, {
-                        text: `*RFK-BOT SESSION ID*\n\n\`\`\`${base64Session}\`\`\`\n\n_ഈ കോഡ് ആരുമായും പങ്കുവെക്കരുത്!_`
-                    });
-                }
-                await delay(2000);
-                await sock.ws.close();
-                fs.removeSync(tempDir);
+                await saveCreds();
+                await sendSessionAndCleanup(sock, tempDir);
             }
         });
     } catch (err) {
+        console.error('QR Error:', err);
         fs.removeSync(tempDir);
         if (!res.headersSent) {
             res.status(500).json({ error: 'QR generation failed' });
