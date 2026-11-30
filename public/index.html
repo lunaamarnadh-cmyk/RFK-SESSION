@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RFK-BOT | Session Generator</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #141e30, #090d16);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      border-radius: 16px;
+      padding: 30px;
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.5);
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; color: #00f2fe; letter-spacing: 1px; }
+    p { margin: 0 0 22px; font-size: 14px; color: #b0bec5; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+    .tab-btn {
+      flex: 1; padding: 10px; border: none; border-radius: 8px;
+      background: rgba(255,255,255,0.1); color: #fff; cursor: pointer; font-weight: 600;
+    }
+    .tab-btn.active { background: #00f2fe; color: #090d16; }
+    input {
+      width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155;
+      background: #0f172a; color: #fff; font-size: 15px; margin-bottom: 14px;
+    }
+    .action-btn {
+      width: 100%; padding: 12px; border: none; border-radius: 8px;
+      background: linear-gradient(90deg, #00f2fe, #4facfe);
+      color: #090d16; font-weight: bold; font-size: 15px; cursor: pointer;
+    }
+    .result-box {
+      margin-top: 20px; padding: 15px; background: #0f172a;
+      border-radius: 10px; border: 1px dashed #00f2fe; display: none;
+    }
+    .code-text { font-size: 26px; font-weight: bold; letter-spacing: 3px; color: #00f2fe; }
+    img.qr-img { width: 210px; height: 210px; border-radius: 10px; background: #fff; padding: 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>⚡ RFK-BOT SESSION</h1>
+    <p>Generate your WhatsApp Bot Session ID</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('pair', this)">Pairing Code</button>
+      <button class="tab-btn" onclick="switchTab('qr', this)">QR Code</button>
+    </div>
+
+    <div id="pair-section">
+      <input type="text" id="phone" placeholder="Country code + Number (e.g. 919876543210)" />
+      <button class="action-btn" onclick="getPairCode()">Get Pairing Code</button>
+    </div>
+
+    <div id="qr-section" style="display:none;">
+      <button class="action-btn" onclick="getQRCode()">Generate QR Code</button>
+    </div>
+
+    <div class="result-box" id="result"></div>
+  </div>
+
+  <script>
+    function switchTab(mode, btnEl) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      document.getElementById('pair-section').style.display = mode === 'pair' ? 'block' : 'none';
+      document.getElementById('qr-section').style.display = mode === 'qr' ? 'block' : 'none';
+      document.getElementById('result').style.display = 'none';
+    }
+
+    async function getPairCode() {
+      const num = document.getElementById('phone').value.trim();
+      const resBox = document.getElementById('result');
+      if (!num) return alert('Enter phone number with country code!');
+      resBox.style.display = 'block';
+      resBox.innerHTML = 'Generating code... Please wait...';
+
+      try {
+        const res = await fetch(`/pair?number=${encodeURIComponent(num)}`);
+        const data = await res.json();
+        if (data.code) {
+          resBox.innerHTML = `
+            <div style="font-size:13px;margin-bottom:6px;">Enter this code in WhatsApp Linked Devices:</div>
+            <div class="code-text">${data.code}</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:8px;">Session ID will be sent directly to your WhatsApp!</div>
+          `;
+        } else {
+          resBox.innerHTML = 'Error: ' + (data.error || 'Try again');
+        }
+      } catch (e) {
+        resBox.innerHTML = 'Server error. Try again.';
+      }
+    }
+
+    async function getQRCode() {
+      const resBox = document.getElementById('result');
+      resBox.style.display = 'block';
+      resBox.innerHTML = 'Generating QR Code...';
+
+      try {
+        const res = await fetch('/qr');
+        const data = await res.json();
+        if (data.qr) {
+          resBox.innerHTML = `
+            <img src="${data.qr}" class="qr-img" />
+            <div style="font-size:12px;color:#94a3b8;margin-top:8px;">Scan with WhatsApp. Session ID will be sent to your WhatsApp!</div>
+          `;
+        } else {
+          resBox.innerHTML = 'Failed to load QR.';
+        }
+      } catch (e) {
+        resBox.innerHTML = 'Server error. Try again.';
+      }
+    }
+  </script>
+</body>
+</html>
